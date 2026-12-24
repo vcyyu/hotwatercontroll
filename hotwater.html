@@ -6,55 +6,92 @@
     <title>热水智能控制器</title>
     <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <style>
+        :root {
+            --bg-card: rgba(28, 33, 43, 0.88);
+            --bg-status: rgba(35, 41, 52, 0.9);
+            --border-color: rgba(42, 49, 61, 0.8);
+            --text-main: #ffffff;
+            --text-sub: #8c95a6;
+            --green: #24b463;
+            --red: #d9363e;
+            --purple: #5c3c86;
+            --purple-hover: #7b52ab;
+            --online: #52c41a;
+            --offline: #ff4d4f;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
         body {
-            background-color: #12151c;
-            color: #ffffff;
+            margin: 0;
+            min-height: 100vh;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: var(--text-main);
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            min-height: 100vh;
-            margin: 0;
+
+            /* 全屏背景图片 + 深色遮罩保证文字可读 */
+            background-image: linear-gradient(rgba(10, 14, 22, 0.55), rgba(10, 14, 22, 0.55)),
+                              url('https://bee-reg-ab.imagency.cn/mr/202612/24/6b2c947229525.jpg');
+            background-size: cover;
+            background-position: center center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
         }
+
         .card {
-            background-color: #1c212b;
+            background-color: var(--bg-card);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border-radius: 20px;
             padding: 30px 25px;
             width: 360px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-            border: 1px solid #2a313d;
+            max-width: 92vw;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+            border: 1px solid var(--border-color);
         }
+
         h1 {
             font-size: 22px;
             text-align: center;
-            margin-top: 0;
-            margin-bottom: 25px;
+            margin: 0 0 25px 0;
             letter-spacing: 1px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
         }
+
         .status-box {
-            background-color: #232934;
+            background-color: var(--bg-status);
             border-radius: 12px;
             padding: 15px;
             text-align: center;
             margin-bottom: 25px;
             font-size: 15px;
             line-height: 1.8;
+            border: 1px solid rgba(255, 255, 255, 0.05);
         }
+
         .status-item span {
             font-weight: bold;
         }
-        .offline { color: #ff4d4f; }
-        .online { color: #52c41a; }
-        .waiting { color: #ff4d4f; }
-        .high { color: #ff4d4f; }
-        .low { color: #52c41a; }
-        
+
+        .offline { color: var(--offline); }
+        .online { color: var(--online); }
+        .waiting { color: var(--offline); }
+        .high { color: var(--offline); }
+        .low { color: var(--online); }
+
         .btn-group {
             display: flex;
             gap: 15px;
             margin-bottom: 20px;
         }
+
+        /* 按钮通用样式 */
         .btn {
             flex: 1;
             padding: 15px 0;
@@ -62,54 +99,96 @@
             border-radius: 12px;
             font-size: 16px;
             font-weight: bold;
-            color: white;
-            cursor: pointer;
-            transition: opacity 0.2s, transform 0.1s;
+            color: #fff;
+            cursor: pointer; /* 悬停手指光标 */
+            transition: transform 0.1s ease, box-shadow 0.2s ease, filter 0.2s ease;
+            user-select: none;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
         }
-        .btn:active { transform: scale(0.98); }
-        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-        .btn-on { background-color: #24b463; }
-        .btn-off { background-color: #d9363e; }
+
+        .btn:hover:not(:disabled) {
+            filter: brightness(1.08);
+        }
+
+        .btn:active:not(:disabled) {
+            cursor: grabbing; /* 按下时抓取光标 */
+            transform: scale(0.96);
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .btn-on { background-color: var(--green); }
+        .btn-off { background-color: var(--red); }
 
         .timer-title {
             font-size: 14px;
-            color: #8c95a6;
+            color: var(--text-sub);
             text-align: center;
             margin-bottom: 10px;
         }
+
         .timer-group {
             display: flex;
             gap: 10px;
-            margin-bottom: 25px;
+            margin-bottom: 5px;
         }
+
         .btn-timer {
             flex: 1;
             padding: 12px 0;
-            background-color: #5c3c86;
-            border: 1px solid #7b52ab;
+            background-color: var(--purple);
+            border: 1px solid rgba(255, 255, 255, 0.15);
             border-radius: 10px;
             font-size: 14px;
+            font-weight: 600;
             color: #fff;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: transform 0.1s ease, background 0.2s ease, box-shadow 0.2s ease;
+            user-select: none;
         }
-        .btn-timer:hover { background-color: #6e489e; }
+
+        .btn-timer:hover:not(:disabled) {
+            background-color: var(--purple-hover);
+        }
+
+        .btn-timer:active:not(:disabled) {
+            cursor: grabbing;
+            transform: scale(0.95);
+        }
+
         .btn-timer.active {
-            background-color: #7b52ab;
-            box-shadow: 0 0 10px rgba(123, 82, 171, 0.5);
+            background-color: var(--purple-hover);
+            box-shadow: 0 0 12px rgba(123, 82, 171, 0.8);
         }
-        
+
+        .btn-timer:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
         .footer {
             margin-top: 20px;
             font-size: 13px;
-            color: #8c95a6;
+            color: #d0d6e0;
             display: flex;
             align-items: center;
             gap: 6px;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
         }
-        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-        .dot-green { background-color: #52c41a; }
-        .dot-red { background-color: #ff4d4f; }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .dot-green { background-color: var(--online); box-shadow: 0 0 6px var(--online); }
+        .dot-red { background-color: var(--offline); box-shadow: 0 0 6px var(--offline); }
     </style>
 </head>
 <body>
@@ -142,22 +221,19 @@
 
 <script>
     // ==================== 配置 ====================
-    // 注意：前端 Web 使用 WebSocket 连接 EMQX，默认 WSS 端口为 8084
     const MQTT_HOST = "wss://i11884f9.ala.cn-hangzhou.emqxsl.cn:8084/mqtt";
     const MQTT_USER = "gmw";
     const MQTT_PASS = "666666";
     const CLIENT_ID = "HotWaterWeb_" + Math.random().toString(16).substr(2, 8);
 
-    // 主题定义
-    const TOPIC_CMD = "hotwater/cmd";       // 发送控制指令
-    const TOPIC_STATUS = "hotwater/status"; // 接收设备状态
+    const TOPIC_CMD = "hotwater/cmd";
+    const TOPIC_STATUS = "hotwater/status";
 
     let client;
     let espOnline = false;
     let pinState = 'LOW';
     let timerInterval = null;
     let remainingSeconds = 0;
-    let currentTimerTotal = 0;
 
     // ==================== MQTT 连接 ====================
     function connectMQTT() {
@@ -171,10 +247,8 @@
         });
 
         client.on('connect', () => {
-            document.getElementById('mqtt-status').innerText = 'MQTT服务器连接成功';
-            document.getElementById('mqtt-dot').className = 'dot dot-green';
+            setMqttUI(true);
             client.subscribe(TOPIC_STATUS);
-            // 请求一次初始状态
             client.publish(TOPIC_CMD, JSON.stringify({ cmd: "GET_STATUS" }));
         });
 
@@ -184,8 +258,7 @@
         });
 
         client.on('close', () => {
-            document.getElementById('mqtt-status').innerText = 'MQTT连接断开';
-            document.getElementById('mqtt-dot').className = 'dot dot-red';
+            setMqttUI(false);
             updateEspStatus(false);
         });
 
@@ -201,12 +274,29 @@
         });
     }
 
+    function setMqttUI(connected) {
+        document.getElementById('mqtt-status').innerText = connected ? 'MQTT服务器连接成功' : 'MQTT连接断开';
+        document.getElementById('mqtt-dot').className = connected ? 'dot dot-green' : 'dot dot-red';
+    }
+
     // ==================== 状态处理 ====================
     function handleDeviceStatus(data) {
-        // 更新ESP在线状态
         updateEspStatus(true);
-        
-        // 如果设备上报了自身状态，同步前端
+
+        // 同步后端定时状态（防止刷新页面丢失倒计时）
+        if (data.timer_active && data.remaining_seconds > 0) {
+            if (!timerInterval) {
+                remainingSeconds = data.remaining_seconds;
+                startLocalCountdown();
+            }
+        } else if (!data.timer_active && timerInterval) {
+            // 设备端定时已结束
+            cancelTimer();
+            pinState = 'LOW';
+            updatePinStatusDisplay();
+            return;
+        }
+
         if (data.state) {
             pinState = data.state;
             updatePinStatusDisplay();
@@ -218,12 +308,10 @@
         const el = document.getElementById('esp-status');
         el.innerText = online ? '● 在线' : '● 离线';
         el.className = online ? 'online' : 'offline';
-        
-        document.getElementById('btn-on').disabled = !online;
-        document.getElementById('btn-off').disabled = !online;
-        document.getElementById('timer-15').disabled = !online;
-        document.getElementById('timer-30').disabled = !online;
-        document.getElementById('timer-60').disabled = !online;
+
+        ['btn-on', 'btn-off', 'timer-15', 'timer-30', 'timer-60'].forEach(id => {
+            document.getElementById(id).disabled = !online;
+        });
     }
 
     function updatePinStatusDisplay() {
@@ -247,6 +335,7 @@
     // ==================== 控制逻辑 ====================
     function sendCommand(cmd) {
         if (!espOnline) return;
+
         if (cmd === 'OFF') {
             cancelTimer();
             client.publish(TOPIC_CMD, JSON.stringify({ cmd: "OFF" }));
@@ -262,18 +351,19 @@
 
     function startTimer(minutes) {
         if (!espOnline) return;
-        cancelTimer(); // 清除之前的定时
-        
+        cancelTimer();
+
         remainingSeconds = minutes * 60;
-        currentTimerTotal = remainingSeconds;
-        
-        // 发送定时指令给ESP（ESP端也会开始计时，防止网页关闭后失效）
+
         client.publish(TOPIC_CMD, JSON.stringify({ cmd: "TIMER", minutes: minutes }));
-        
+
         pinState = 'HIGH';
         updatePinStatusDisplay();
+        startLocalCountdown();
+    }
 
-        // 前端倒计时UI
+    function startLocalCountdown() {
+        if (timerInterval) clearInterval(timerInterval);
         timerInterval = setInterval(() => {
             remainingSeconds--;
             if (remainingSeconds <= 0) {
@@ -290,9 +380,11 @@
             timerInterval = null;
         }
         remainingSeconds = 0;
+        // 清除高亮按钮
+        document.querySelectorAll('.btn-timer').forEach(btn => btn.classList.remove('active'));
     }
 
-    // 初始化连接
+    // 初始化
     window.onload = () => {
         updateEspStatus(false);
         connectMQTT();
