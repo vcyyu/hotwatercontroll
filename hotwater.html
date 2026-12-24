@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>热水智能控制器</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        body {
+            background-color: #12151c;
+            color: #ffffff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .card {
+            background-color: #1c212b;
+            border-radius: 20px;
+            padding: 30px 25px;
+            width: 360px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 1px solid #2a313d;
+        }
+        h1 {
+            font-size: 22px;
+            text-align: center;
+            margin-top: 0;
+            margin-bottom: 25px;
+            letter-spacing: 1px;
+        }
+        .status-box {
+            background-color: #232934;
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            margin-bottom: 25px;
+            font-size: 15px;
+            line-height: 1.8;
+        }
+        .status-item span {
+            font-weight: bold;
+        }
+        .offline { color: #ff4d4f; }
+        .online { color: #52c41a; }
+        .waiting { color: #ff4d4f; }
+        .high { color: #ff4d4f; }
+        .low { color: #52c41a; }
+        
+        .btn-group {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .btn {
+            flex: 1;
+            padding: 15px 0;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.1s;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-on { background-color: #24b463; }
+        .btn-off { background-color: #d9363e; }
+
+        .timer-title {
+            font-size: 14px;
+            color: #8c95a6;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .timer-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 25px;
+        }
+        .btn-timer {
+            flex: 1;
+            padding: 12px 0;
+            background-color: #5c3c86;
+            border: 1px solid #7b52ab;
+            border-radius: 10px;
+            font-size: 14px;
+            color: #fff;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn-timer:hover { background-color: #6e489e; }
+        .btn-timer.active {
+            background-color: #7b52ab;
+            box-shadow: 0 0 10px rgba(123, 82, 171, 0.5);
+        }
+        
+        .footer {
+            margin-top: 20px;
+            font-size: 13px;
+            color: #8c95a6;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .dot-green { background-color: #52c41a; }
+        .dot-red { background-color: #ff4d4f; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h1>热水智能控制器</h1>
+
+    <div class="status-box">
+        <div class="status-item">ESP设备状态：<span id="esp-status" class="offline">● 离线</span></div>
+        <div class="status-item">当前引脚状态：<span id="pin-status" class="waiting">等待指令...</span></div>
+    </div>
+
+    <div class="btn-group">
+        <button class="btn btn-on" id="btn-on" onclick="sendCommand('ON')">开启 ON</button>
+        <button class="btn btn-off" id="btn-off" onclick="sendCommand('OFF')">关闭 OFF</button>
+    </div>
+
+    <div class="timer-title">🕒 定时控制（触发高电平，结束后自动关闭）</div>
+    <div class="timer-group">
+        <button class="btn-timer" id="timer-15" onclick="startTimer(15)">15分钟</button>
+        <button class="btn-timer" id="timer-30" onclick="startTimer(30)">30分钟</button>
+        <button class="btn-timer" id="timer-60" onclick="startTimer(60)">1小时</button>
+    </div>
+</div>
+
+<div class="footer">
+    <span id="mqtt-dot" class="dot dot-red"></span>
+    <span id="mqtt-status">MQTT服务器连接中...</span>
+</div>
+
+<script>
+    // ==================== 配置 ====================
+    // 注意：前端 Web 使用 WebSocket 连接 EMQX，默认 WSS 端口为 8084
+    const MQTT_HOST = "wss://i11884f9.ala.cn-hangzhou.emqxsl.cn:8084/mqtt";
+    const MQTT_USER = "gmw";
+    const MQTT_PASS = "666666";
+    const CLIENT_ID = "HotWaterWeb_" + Math.random().toString(16).substr(2, 8);
+
+    // 主题定义
+    const TOPIC_CMD = "hotwater/cmd";       // 发送控制指令
+    const TOPIC_STATUS = "hotwater/status"; // 接收设备状态
+
+    let client;
+    let espOnline = false;
+    let pinState = 'LOW';
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    let currentTimerTotal = 0;
+
+    // ==================== MQTT 连接 ====================
+    function connectMQTT() {
+        client = mqtt.connect(MQTT_HOST, {
+            clientId: CLIENT_ID,
+            username: MQTT_USER,
+            password: MQTT_PASS,
+            keepalive: 60,
+            reconnectPeriod: 3000,
+            connectTimeout: 5000
+        });
+
+        client.on('connect', () => {
+            document.getElementById('mqtt-status').innerText = 'MQTT服务器连接成功';
+            document.getElementById('mqtt-dot').className = 'dot dot-green';
+            client.subscribe(TOPIC_STATUS);
+            // 请求一次初始状态
+            client.publish(TOPIC_CMD, JSON.stringify({ cmd: "GET_STATUS" }));
+        });
+
+        client.on('reconnect', () => {
+            document.getElementById('mqtt-status').innerText = 'MQTT重连中...';
+            document.getElementById('mqtt-dot').className = 'dot dot-red';
+        });
+
+        client.on('close', () => {
+            document.getElementById('mqtt-status').innerText = 'MQTT连接断开';
+            document.getElementById('mqtt-dot').className = 'dot dot-red';
+            updateEspStatus(false);
+        });
+
+        client.on('message', (topic, payload) => {
+            if (topic === TOPIC_STATUS) {
+                try {
+                    const data = JSON.parse(payload.toString());
+                    handleDeviceStatus(data);
+                } catch (e) {
+                    console.error("解析状态失败", e);
+                }
+            }
+        });
+    }
+
+    // ==================== 状态处理 ====================
+    function handleDeviceStatus(data) {
+        // 更新ESP在线状态
+        updateEspStatus(true);
+        
+        // 如果设备上报了自身状态，同步前端
+        if (data.state) {
+            pinState = data.state;
+            updatePinStatusDisplay();
+        }
+    }
+
+    function updateEspStatus(online) {
+        espOnline = online;
+        const el = document.getElementById('esp-status');
+        el.innerText = online ? '● 在线' : '● 离线';
+        el.className = online ? 'online' : 'offline';
+        
+        document.getElementById('btn-on').disabled = !online;
+        document.getElementById('btn-off').disabled = !online;
+        document.getElementById('timer-15').disabled = !online;
+        document.getElementById('timer-30').disabled = !online;
+        document.getElementById('timer-60').disabled = !online;
+    }
+
+    function updatePinStatusDisplay() {
+        const el = document.getElementById('pin-status');
+        if (pinState === 'HIGH') {
+            if (remainingSeconds > 0) {
+                const m = String(Math.floor(remainingSeconds / 60)).padStart(2, '0');
+                const s = String(remainingSeconds % 60).padStart(2, '0');
+                el.innerText = `高电平 (定时中 ${m}:${s})`;
+                el.className = 'high';
+            } else {
+                el.innerText = '高电平';
+                el.className = 'high';
+            }
+        } else {
+            el.innerText = '低电平';
+            el.className = 'low';
+        }
+    }
+
+    // ==================== 控制逻辑 ====================
+    function sendCommand(cmd) {
+        if (!espOnline) return;
+        if (cmd === 'OFF') {
+            cancelTimer();
+            client.publish(TOPIC_CMD, JSON.stringify({ cmd: "OFF" }));
+            pinState = 'LOW';
+            updatePinStatusDisplay();
+        } else if (cmd === 'ON') {
+            cancelTimer();
+            client.publish(TOPIC_CMD, JSON.stringify({ cmd: "ON" }));
+            pinState = 'HIGH';
+            updatePinStatusDisplay();
+        }
+    }
+
+    function startTimer(minutes) {
+        if (!espOnline) return;
+        cancelTimer(); // 清除之前的定时
+        
+        remainingSeconds = minutes * 60;
+        currentTimerTotal = remainingSeconds;
+        
+        // 发送定时指令给ESP（ESP端也会开始计时，防止网页关闭后失效）
+        client.publish(TOPIC_CMD, JSON.stringify({ cmd: "TIMER", minutes: minutes }));
+        
+        pinState = 'HIGH';
+        updatePinStatusDisplay();
+
+        // 前端倒计时UI
+        timerInterval = setInterval(() => {
+            remainingSeconds--;
+            if (remainingSeconds <= 0) {
+                cancelTimer();
+                pinState = 'LOW';
+            }
+            updatePinStatusDisplay();
+        }, 1000);
+    }
+
+    function cancelTimer() {
+        if (timerInterval) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+        remainingSeconds = 0;
+    }
+
+    // 初始化连接
+    window.onload = () => {
+        updateEspStatus(false);
+        connectMQTT();
+    };
+</script>
+</body>
+</html>
